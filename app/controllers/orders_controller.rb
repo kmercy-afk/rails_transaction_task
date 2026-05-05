@@ -10,17 +10,29 @@ class OrdersController < ApplicationController
   end
 
   def create
-    @order = current_user.orders.build(order_params)
-    @order.save
-    @order.update_total_quantity
-    # update_total_quantityメソッドは、注文された発注量を総量に反映するメソッドであり、Orderモデルに定義されています。
-    redirect_to orders_path
+    Order.transaction do
+      # Lock items to prevent race condition
+      params[:order][:ordered_lists_attributes].each do |_, list|
+        item = Item.lock.find(list[:item_id])
+
+        # Optional safety check (if stock exists in your schema)
+        # item.stock -= list[:quantity].to_i
+        # item.save!
+      end
+
+      @order = Order.new(order_params)
+      @order.user_id = current_user.id
+      @order.save!
+    end
+
+    redirect_to orders_path, notice: "Order created successfully"
   end
 
   private
 
   def order_params
-    params.require(:order).permit(ordered_lists_attributes: [:item_id, :quantity])
+    params.require(:order).permit(
+      ordered_lists_attributes: [:item_id, :quantity]
+    )
   end
-
 end
